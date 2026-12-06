@@ -65,8 +65,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ABKApp() {
     val context = LocalContext.current
-    var hasRecordPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
-    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasRecordPermission = it }
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED)
     }
@@ -74,6 +72,8 @@ private fun ABKApp() {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(false) }
+    var showRecordings by remember { mutableStateOf(false) }
+    var captureStatus by remember { mutableStateOf(ABKShizukuCapture.status) }
     var showDialPad by remember { mutableStateOf(false) }
     var dialNumber by remember { mutableStateOf("") }
     var isDefaultDialer by remember { mutableStateOf(Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)) }
@@ -161,14 +161,20 @@ private fun ABKApp() {
                 } else {
                     Text("أبو الأكبر هو تطبيق الاتصال الافتراضي", color = Green, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 }
-                Row(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).background(Red, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (hasRecordPermission) "محاولة التسجيل التلقائي مفعّلة" else "فعّل إذن التسجيل الصوتي", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (hasRecordPermission) "التوافق حسب الجهاز" else "الإذن مطلوب", color = Muted, fontSize = 10.sp)
+                Column(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).background(if (captureStatus.contains("جاهز")) Green else Red, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text("محرك تسجيل المكالمات", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(captureStatus, color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { ABKShizukuCapture.connect(context); captureStatus = ABKShizukuCapture.status }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("ربط Shizuku") }
+                        OutlinedButton(onClick = { showRecordings = true }) { Text("التسجيلات") }
+                    }
                 }
-                if (!hasRecordPermission) { TextButton(onClick = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("منح إذن التسجيل", color = Purple) } }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("كل المكالمات", calls.size.toString(), Icons.Default.Call, Modifier.weight(1f))
@@ -287,11 +293,41 @@ private fun ABKApp() {
                 textContentColor = Color.White
             )
         }
+        if (showRecordings) {
+            val dir = java.io.File(context.getExternalFilesDir(null), "ABK/Recordings")
+            val files = dir.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList()
+            AlertDialog(
+                onDismissRequest = { showRecordings = false },
+                title = { Text("تسجيلات المكالمات", color = Color.White) },
+                text = {
+                    if (files.isEmpty()) Text("لا توجد تسجيلات محفوظة بعد", color = Muted)
+                    else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(files, key = { it.absolutePath }) { file ->
+                            Row(Modifier.fillMaxWidth().background(Color(0xFF251B30), RoundedCornerShape(12.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(file.name, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                                    Text(android.text.format.Formatter.formatShortFileSize(context, file.length()), color = Muted, fontSize = 10.sp)
+                                }
+                                TextButton(onClick = {
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".abk.files", file)
+                                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "audio/wav").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                }) { Text("تشغيل") }
+                                TextButton(onClick = { file.delete(); showRecordings = false; showRecordings = true }) { Text("حذف", color = Red) }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showRecordings = false }) { Text("إغلاق") } },
+                containerColor = Panel,
+                titleContentColor = Color.White,
+                textContentColor = Muted
+            )
+        }
         if (showInfo) {
             AlertDialog(
                 onDismissRequest = { showInfo = false },
                 title = { Text("حول التطبيق") },
-                text = { Text("هذه النسخة تنظّم سجل المكالمات محلياً. تسجيل صوت طرفي المكالمة غير مفعّل حالياً لأن Android يقيّد الوصول إلى صوت المكالمات وقد تختلف الإمكانية حسب الجهاز وإصدار النظام.") },
+                text = { Text("يعتمد تسجيل صوت المكالمة على خدمة Shizuku وصلاحيات التقاط صوت المكالمة المحمية في النظام. إذا رفض HyperOS هذه الصلاحيات فلن ينشئ التطبيق تسجيلاً وهمياً. اختبر وجود صوت الطرفين قبل الاعتماد على أي ملف.") },
                 confirmButton = { TextButton(onClick = { showInfo = false }) { Text("حسناً") } },
                 containerColor = Panel,
                 titleContentColor = Color.White,
