@@ -49,37 +49,37 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
                 }
                 if (!isReady()) {
                     output.close()
-                    error = "النظام لا يمنح Shizuku صلاحية التقاط صوت المكالمة"
+                    lastError = "النظام لا يمنح Shizuku صلاحية التقاط صوت المكالمة"
                     return 0
                 }
                 if (sampleRate !in 8000..48000) {
                     output.close()
-                    error = "معدل الصوت غير مدعوم"
+                    lastError = "معدل الصوت غير مدعوم"
                     return 0
                 }
                 val context = currentContext()
                 if (context == null || !hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
                     output.close()
-                    error = "صلاحية الصوت غير متاحة لعملية Shizuku"
+                    lastError = "صلاحية الصوت غير متاحة لعملية Shizuku"
                     return 0
                 }
                 val min = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (min <= 0) {
                     output.close()
-                    error = "تعذر تهيئة مخزن الصوت"
+                    lastError = "تعذر تهيئة مخزن الصوت"
                     return 0
                 }
                 val audio = try {
                     AudioRecord(MediaRecorder.AudioSource.VOICE_CALL, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, sampleRate))
                 } catch (t: Throwable) {
                     output.close()
-                    error = "رفض النظام مصدر VOICE_CALL: ${t.javaClass.simpleName}: ${t.message}"
+                    lastError = "رفض النظام مصدر VOICE_CALL: ${t.javaClass.simpleName}: ${t.message}"
                     return 0
                 }
                 if (audio.state != AudioRecord.STATE_INITIALIZED) {
                     audio.release()
                     output.close()
-                    error = "مصدر VOICE_CALL غير متاح على هذا الجهاز"
+                    lastError = "مصدر VOICE_CALL غير متاح على هذا الجهاز"
                     return 0
                 }
                 try {
@@ -88,14 +88,14 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
                 } catch (t: Throwable) {
                     audio.release()
                     output.close()
-                    error = "فشل بدء التقاط المكالمة: ${t.message}"
+                    lastError = "فشل بدء التقاط المكالمة: ${t.message}"
                     return 0
                 }
                 recorder = audio
                 sink = ParcelFileDescriptor.dup(output.fileDescriptor)
                 output.close()
                 stopping = AtomicBoolean(false)
-                error = ""
+                lastError = ""
                 writer = Thread({
                     val buffer = ByteArray(8192)
                     try {
@@ -104,7 +104,7 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
                                 val count = audio.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                                 if (count > 0) stream.write(buffer, 0, count)
                                 else if (count < 0 && !stopping.get()) {
-                                    error = "توقف مصدر الصوت برمز $count"
+                                    lastError = "توقف مصدر الصوت برمز $count"
                                     break
                                 }
                             }
@@ -133,7 +133,7 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
             runCatching { recorder?.stop() }
             runCatching { sink?.close() }
             runCatching { writer?.join(2500) }
-            if (writer?.isAlive == true) error = "لم يتأكد إغلاق مسار التسجيل"
+            if (writer?.isAlive == true) lastError = "لم يتأكد إغلاق مسار التسجيل"
             writer = null
             recorder = null
             sink = null
