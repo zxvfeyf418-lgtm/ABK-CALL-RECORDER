@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.app.role.RoleManager
 import android.os.Bundle
 import android.provider.CallLog
 import androidx.activity.ComponentActivity
@@ -72,6 +74,8 @@ private fun ABKApp() {
     var showInfo by remember { mutableStateOf(false) }
     var showDialPad by remember { mutableStateOf(false) }
     var dialNumber by remember { mutableStateOf("") }
+    val isDefaultDialer = remember { if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) else false }
+    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { loadCalls() }
 
     fun loadCalls() {
         if (!hasPermission) return
@@ -137,6 +141,22 @@ private fun ABKApp() {
                     IconButton(onClick = { loadCalls(); showInfo = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "معلومات", tint = Muted)
                     }
+                }
+                if (!isDefaultDialer) {
+                    Button(onClick = {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            val roleManager = context.getSystemService(RoleManager::class.java)
+                            if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) dialerRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            dialerRoleLauncher.launch(Intent("android.telecom.action.CHANGE_DEFAULT_DIALER").putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", context.packageName))
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                        Text("تعيين أبو الأكبر تطبيق الاتصال الافتراضي")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Text("أبو الأكبر هو تطبيق الاتصال الافتراضي", color = Green, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(Red, CircleShape))
