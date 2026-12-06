@@ -54,7 +54,18 @@ class ABKInCallService : InCallService() {
     private fun startCallCapture(call: Call) {
         val number = call.details?.handle?.schemeSpecificPart ?: "رقم غير معروف"
         // Recording only starts after explicit Shizuku authorization and protected call-audio checks.
-        ABKShizukuCapture.start(this, number)
+        val started = ABKShizukuCapture.start(this, number)
+        val manager = getSystemService(NotificationManager::class.java)
+        val channelId = "abk_calls"
+        val text = if (started) "التسجيل جارٍ · $number" else "المكالمة نشطة · التسجيل غير متاح"
+        val notification = Notification.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.sym_action_call)
+            .setContentTitle(if (started) "تسجيل المكالمة جارٍ" else "تعذر بدء التسجيل")
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+            .build()
+        manager.notify(2101, notification)
     }
 
     override fun onCallRemoved(call: Call) {
