@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
+import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,11 +83,13 @@ private fun ABKApp() {
     var dialNumber by remember { mutableStateOf("") }
     var recordingsRefresh by remember { mutableIntStateOf(0) }
     var isDefaultDialer by remember { mutableStateOf(false) }
+    var isCallScreening by remember { mutableStateOf(false) }
 
     fun refreshRole() {
         isDefaultDialer = if (Build.VERSION.SDK_INT >= 29) {
             context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
         } else false
+        isCallScreening = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true else false
     }
     fun loadCalls() {
         refreshRole()
@@ -123,6 +126,45 @@ private fun ABKApp() {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
         if (granted) loadCalls() else Toast.makeText(context, "يلزم السماح لعرض سجل المكالمات", Toast.LENGTH_SHORT).show()
+    }
+
+    fun requestCallScreening() {
+        if (Build.VERSION.SDK_INT < 29) {
+            Toast.makeText(context, "تعريف المتصل يحتاج Android 10 أو أحدث", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val manager = context.getSystemService(RoleManager::class.java)
+            if (manager == null || !manager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                Toast.makeText(context, "الجهاز لا يتيح دور تعريف المتصل", Toast.LENGTH_LONG).show()
+            } else if (manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+                Toast.makeText(context, "أبو الأكبر هو تطبيق تعريف المتصل حالياً", Toast.LENGTH_SHORT).show()
+            } else {
+                roleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+            }
+        } catch (_: Exception) {
+            Toast.makeText(context, "تعذر فتح إعداد تعريف المتصل", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun placeCallFromApp() {
+        if (dialNumber.isBlank()) {
+            Toast.makeText(context, "أدخل رقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!isDefaultDialer) {
+            Toast.makeText(context, "عيّن أبو الأكبر تطبيق الاتصال الافتراضي أولاً", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(context, "اسمح بإذن إجراء المكالمات من إعدادات التطبيق ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", dialNumber, null), Bundle())
+        } catch (_: Exception) {
+            Toast.makeText(context, "تعذر بدء المكالمة. تحقق من الشريحة وصلاحيات الهاتف", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun requestDefaultDialer() {
@@ -268,9 +310,7 @@ private fun ABKApp() {
                             }
                             Button(
                                 onClick = {
-                                    if (dialNumber.isNotBlank()) runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber))))
-                                    }.onFailure { Toast.makeText(context, "تعذر فتح الاتصال", Toast.LENGTH_SHORT).show() }
+                                    placeCallFromApp()
                                 },
                                 modifier = Modifier.fillMaxWidth().height(56.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Green),
@@ -345,6 +385,15 @@ private fun ABKApp() {
                             Text("سيعرض Android نافذة النظام لتأكيد الاختيار. يجب الموافقة عليها حتى يعمل التطبيق كمتصل افتراضي.", color = Muted, fontSize = 11.sp)
                         }
                         Spacer(Modifier.height(12.dp))
+                        SettingsSection("تعريف المتصل والحماية من الإزعاج") {
+                            StatusCard("دور تعريف المتصل", if (isCallScreening) "أبو الأكبر مفعّل لتعريف المكالمات" else "لم يتم تعيين أبو الأكبر لهذا الدور", isCallScreening)
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { requestCallScreening() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Panel2), shape = RoundedCornerShape(14.dp)) {
+                                Text(if (isCallScreening) "الدور مفعّل" else "تعيين أبو الأكبر لتعريف المتصل")
+                            }
+                            Text("هذا يضيف التطبيق إلى خيارات تعريف المتصل. عرض اسم المتصل يحتاج إلى مصدر موثوق للأسماء.", color = Muted, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(12.dp))
                         SettingsSection("تسجيل المكالمات") {
                             StatusCard("حالة المحرك", captureStatus, captureStatus.contains("جاهز", true))
                             Spacer(Modifier.height(10.dp))
@@ -385,10 +434,8 @@ private fun ABKApp() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { if (dialNumber.isNotEmpty()) dialNumber = dialNumber.dropLast(1) }, modifier = Modifier.weight(1f)) { Text("مسح") }
                             Button(onClick = {
-                                if (dialNumber.isNotBlank()) runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber))))
-                                    showDialPad = false
-                                }.onFailure { Toast.makeText(context, "تعذر فتح الاتصال", Toast.LENGTH_SHORT).show() }
+                                placeCallFromApp()
+                                showDialPad = false
                             }, modifier = Modifier.weight(2f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("متابعة الاتصال") }
                         }
                     }
