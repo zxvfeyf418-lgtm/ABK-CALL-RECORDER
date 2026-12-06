@@ -74,8 +74,8 @@ private fun ABKApp() {
     var showInfo by remember { mutableStateOf(false) }
     var showDialPad by remember { mutableStateOf(false) }
     var dialNumber by remember { mutableStateOf("") }
-    val isDefaultDialer = remember { if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) else false }
-    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { loadCalls() }
+    var isDefaultDialer by remember { mutableStateOf(Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)) }
+    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { isDefaultDialer = Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER); loadCalls() }
 
     fun loadCalls() {
         if (!hasPermission) return
