@@ -53,33 +53,46 @@ class ABKInCallService : InCallService() {
         super.onCallRemoved(call)
     }
 
+    private fun startRecording() {
+        if (recorder != null) return
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordingStatus = "إذن الميكروفون غير ممنوح"
+            return
+        }
+        try {
+            val dir = java.io.File(getExternalFilesDir(null), "ABK/Recordings").apply { mkdirs() }
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+            val file = java.io.File(dir, "ABK_$stamp.m4a")
+            val r = if (Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(this) else android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_CALL)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setOutputFile(file.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            currentFile = file
+            recordingStatus = "التسجيل يعمل"
+        } catch (_: Exception) {
+            try { recorder?.release() } catch (_: Exception) {}
+            recorder = null
+            recordingStatus = "تعذّر تسجيل صوت المكالمة على هذا النظام"
+        }
+    }
+
+    private fun stopRecording() {
+        try { recorder?.stop() } catch (_: Exception) { currentFile?.delete() }
+        try { recorder?.release() } catch (_: Exception) {}
+        recorder = null
+        recordingStatus = if (currentFile?.exists() == true && (currentFile?.length() ?: 0L) > 0L) "حُفظ ملف التسجيل" else "لم يُحفظ تسجيل"
+        currentFile = null
+    }
+
     companion object {
         @Volatile var recordingStatus: String = "بانتظار مكالمة"
             private set
         private var recorder: android.media.MediaRecorder? = null
         private var currentFile: java.io.File? = null
-        private fun startRecording() {
-            if (recorder != null) return
-            if (ContextCompat.checkSelfPermission(this@ABKInCallService, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { recordingStatus = "إذن الميكروفون غير ممنوح"; return }
-            try {
-                val dir = java.io.File(getExternalFilesDir(null), "ABK/Recordings").apply { mkdirs() }
-                val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-                val file = java.io.File(dir, "ABK_$stamp.m4a")
-                val r = if (Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(this@ABKInCallService) else @Suppress("DEPRECATION") android.media.MediaRecorder()
-                r.setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_CALL)
-                r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
-                r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
-                r.setOutputFile(file.absolutePath)
-                r.prepare(); r.start(); recorder = r; currentFile = file; recordingStatus = "التسجيل يعمل"
-            } catch (e: Exception) { try { recorder?.release() } catch (_: Exception) {}; recorder = null; recordingStatus = "تعذّر تسجيل صوت المكالمة على هذا النظام" }
-        }
-        private fun stopRecording() {
-            try { recorder?.stop() } catch (_: Exception) { currentFile?.delete() }
-            try { recorder?.release() } catch (_: Exception) {}
-            recorder = null
-            recordingStatus = if (currentFile?.exists() == true && (currentFile?.length() ?: 0L) > 0L) "حُفظ ملف التسجيل" else "لم يُحفظ تسجيل"
-            currentFile = null
-        }
         @Volatile var activeCall: Call? = null
             private set
         fun answer() { activeCall?.answer(0) }
