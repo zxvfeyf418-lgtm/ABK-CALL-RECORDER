@@ -154,7 +154,7 @@ object ABKShizukuCapture {
     fun stop() {
         val api = remote
         runCatching { api?.stopCapture() }
-        runCatching { readEnd?.close() }
+        // Let the remote writer close the pipe so the WAV writer can finalize cleanly.
         val thread = copyThread
         io.execute {
             runCatching { thread?.join(3000) }
