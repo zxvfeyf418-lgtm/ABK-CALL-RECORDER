@@ -23,10 +23,10 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
     @Volatile private var writer: Thread? = null
     @Volatile private var sink: ParcelFileDescriptor? = null
     @Volatile private var stopping = AtomicBoolean(false)
-    @Volatile private var error = ""
+    @Volatile private var lastError = ""
 
     override fun getHostUid(): Int = Process.myUid()
-    override fun getLastError(): String = error
+    override fun getLastError(): String = lastError
 
     override fun isReady(): Boolean {
         val uid = Process.myUid()
@@ -44,7 +44,7 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
             synchronized(this) {
                 if (recorder != null) {
                     output.close()
-                    error = "يوجد تسجيل قيد التشغيل"
+                    lastError = "يوجد تسجيل قيد التشغيل"
                     return 0
                 }
                 if (!isReady()) {
@@ -111,7 +111,7 @@ class ABKPrivilegedRecorder : IABKPrivilegedRecorder.Stub() {
                             stream.flush()
                         }
                     } catch (t: Throwable) {
-                        if (!stopping.get()) error = "انقطع مسار الصوت: ${t.message}"
+                        if (!stopping.get()) lastError = "انقطع مسار الصوت: ${t.message}"
                     } finally {
                         runCatching { if (audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) audio.stop() }
                         runCatching { audio.release() }
