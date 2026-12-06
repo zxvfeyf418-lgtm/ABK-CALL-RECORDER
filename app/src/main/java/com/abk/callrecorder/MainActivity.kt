@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -169,14 +170,15 @@ private fun ABKApp() {
                 NavigationBar(containerColor = Panel, contentColor = Color.White) {
                     val entries = listOf(
                         Triple("الرئيسية", Icons.Default.Home, 0),
-                        Triple("المكالمات", Icons.Default.History, 1),
-                        Triple("التسجيلات", Icons.Default.Folder, 2),
-                        Triple("الإعدادات", Icons.Default.Settings, 3)
+                        Triple("لوحة المفاتيح", Icons.Default.Dialpad, 1),
+                        Triple("المكالمات", Icons.Default.History, 2),
+                        Triple("التسجيلات", Icons.Default.Folder, 3),
+                        Triple("الإعدادات", Icons.Default.Settings, 4)
                     )
                     entries.forEach { (label, icon, index) ->
                         NavigationBarItem(
                             selected = tab == index,
-                            onClick = { tab = index; if (index == 1) loadCalls(); if (index == 2) recordingsRefresh++ },
+                            onClick = { tab = index; if (index == 2) loadCalls(); if (index == 3) recordingsRefresh++ },
                             icon = { Icon(icon, contentDescription = label) },
                             label = { Text(label, fontSize = 10.sp) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Purple, selectedTextColor = Purple, indicatorColor = Color(0xFF342347), unselectedIconColor = Muted, unselectedTextColor = Muted)
@@ -204,7 +206,7 @@ private fun ABKApp() {
                                 Text("ابدأ مكالمة جديدة", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("افتح لوحة الاتصال وأدخل الرقم", color = Muted, fontSize = 12.sp)
                                 Spacer(Modifier.height(14.dp))
-                                Button(onClick = { showDialPad = true }, colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
+                                Button(onClick = { tab = 1 }, colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
                                     Icon(Icons.Default.Call, contentDescription = null)
                                     Spacer(Modifier.width(7.dp))
                                     Text("لوحة الاتصال")
@@ -231,6 +233,56 @@ private fun ABKApp() {
                         calls.take(3).forEach { CallCard(it) }
                     }
                     1 -> {
+                        Text("لوحة المفاتيح", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("أدخل الرقم للمتابعة إلى الاتصال", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(22.dp))
+                        OutlinedTextField(
+                            value = dialNumber,
+                            onValueChange = { dialNumber = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 27.sp, textAlign = TextAlign.Center, letterSpacing = 2.sp),
+                            placeholder = { Text("رقم الهاتف", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Muted) },
+                            trailingIcon = { TextButton(onClick = { if (dialNumber.isNotEmpty()) dialNumber = dialNumber.dropLast(1) }) { Text("مسح") } },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple, unfocusedBorderColor = Panel2, focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Purple)
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            listOf("1","2","3","4","5","6","7","8","9","*","0","#").chunked(3).forEach { rowKeys ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    rowKeys.forEach { key ->
+                                        Surface(
+                                            onClick = { dialNumber += key },
+                                            modifier = Modifier.weight(1f).height(62.dp),
+                                            shape = RoundedCornerShape(19.dp),
+                                            color = Panel,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Panel2)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(key, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (dialNumber.isNotBlank()) runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber))))
+                                    }.onFailure { Toast.makeText(context, "تعذر فتح الاتصال", Toast.LENGTH_SHORT).show() }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(56.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Green),
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("اتصال", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    2 -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("سجل المكالمات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
@@ -249,7 +301,7 @@ private fun ABKApp() {
                         else if (filtered.isEmpty()) EmptyState("لا توجد مكالمات مطابقة")
                         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) { items(filtered, key = { "${it.date}-${it.number}" }) { CallCard(it) } }
                     }
-                    2 -> {
+                    3 -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("التسجيلات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
@@ -278,7 +330,7 @@ private fun ABKApp() {
                             }
                         }
                     }
-                    3 -> {
+                    4 -> {
                         Text("الإعدادات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("إدارة الاتصال والتسجيل والصلاحيات", color = Muted, fontSize = 12.sp)
                         Spacer(Modifier.height(16.dp))
