@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ABKApp() {
     val context = LocalContext.current
+    var hasRecordPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasRecordPermission = it }
     var hasPermission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED)
     }
@@ -161,10 +163,11 @@ private fun ABKApp() {
                 Row(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(Red, CircleShape))
                     Spacer(Modifier.width(8.dp))
-                    Text("التسجيل الصوتي غير مفعّل", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (hasRecordPermission) "محاولة التسجيل التلقائي مفعّلة" else "فعّل إذن التسجيل الصوتي", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Text("لا يوجد ملف صوتي", color = Muted, fontSize = 10.sp)
+                    Text(if (hasRecordPermission) "التوافق حسب الجهاز" else "الإذن مطلوب", color = Muted, fontSize = 10.sp)
                 }
+                if (!hasRecordPermission) { TextButton(onClick = { recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("منح إذن التسجيل", color = Purple) } }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("كل المكالمات", calls.size.toString(), Icons.Default.Call, Modifier.weight(1f))
