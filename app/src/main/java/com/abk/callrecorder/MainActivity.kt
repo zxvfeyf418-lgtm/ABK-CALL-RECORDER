@@ -1,13 +1,14 @@
 package com.abk.callrecorder
 
 import android.Manifest
-import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.app.role.RoleManager
 import android.os.Bundle
 import android.provider.CallLog
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -26,13 +27,17 @@ import androidx.compose.material.icons.filled.CallMade
 import androidx.compose.material.icons.filled.CallMissed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,21 +48,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Bg = Color(0xFF08060D)
-private val Panel = Color(0xFF171020)
-private val Purple = Color(0xFFB45CFF)
-private val Muted = Color(0xFFAAA0B8)
-private val Green = Color(0xFF39C987)
-private val Red = Color(0xFFFF5478)
-private val Blue = Color(0xFF53A9FF)
+private val Bg = Color(0xFF09070F)
+private val Panel = Color(0xFF171321)
+private val Panel2 = Color(0xFF211A2D)
+private val Purple = Color(0xFFB66BFF)
+private val Muted = Color(0xFFAAA1B8)
+private val Green = Color(0xFF45D6A0)
+private val Red = Color(0xFFFF607D)
+private val Blue = Color(0xFF63B4FF)
 
 data class CallItem(val name: String, val number: String, val type: Int, val date: Long, val duration: Long)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(8, 6, 13)
-        window.navigationBarColor = android.graphics.Color.rgb(8, 6, 13)
+        window.statusBarColor = android.graphics.Color.rgb(9, 7, 15)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 7, 15)
         setContent { ABKApp() }
     }
 }
@@ -65,23 +71,27 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ABKApp() {
     val context = LocalContext.current
-    var hasPermission by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED)
-    }
+    var tab by remember { mutableIntStateOf(0) }
+    var hasPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED) }
     var calls by remember { mutableStateOf(emptyList<CallItem>()) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
-    var showInfo by remember { mutableStateOf(false) }
-    var showRecordings by remember { mutableStateOf(false) }
     var captureStatus by remember { mutableStateOf(ABKShizukuCapture.status) }
     var showDialPad by remember { mutableStateOf(false) }
     var dialNumber by remember { mutableStateOf("") }
-    var isDefaultDialer by remember { mutableStateOf(Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)) }
+    var recordingsRefresh by remember { mutableIntStateOf(0) }
+    var isDefaultDialer by remember { mutableStateOf(false) }
 
+    fun refreshRole() {
+        isDefaultDialer = if (Build.VERSION.SDK_INT >= 29) {
+            context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+        } else false
+    }
     fun loadCalls() {
+        refreshRole()
         if (!hasPermission) return
         val result = mutableListOf<CallItem>()
-        try {
+        runCatching {
             context.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
@@ -92,28 +102,51 @@ private fun ABKApp() {
                 val typeCol = cursor.getColumnIndex(CallLog.Calls.TYPE)
                 val dateCol = cursor.getColumnIndex(CallLog.Calls.DATE)
                 val durationCol = cursor.getColumnIndex(CallLog.Calls.DURATION)
-                while (cursor.moveToNext()) {
-                    result.add(CallItem(
-                        if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else "",
-                        if (numberCol >= 0) cursor.getString(numberCol).orEmpty() else "",
-                        if (typeCol >= 0) cursor.getInt(typeCol) else 0,
-                        if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
-                        if (durationCol >= 0) cursor.getLong(durationCol) else 0L
-                    ))
-                }
+                while (cursor.moveToNext()) result.add(CallItem(
+                    if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else "",
+                    if (numberCol >= 0) cursor.getString(numberCol).orEmpty() else "",
+                    if (typeCol >= 0) cursor.getInt(typeCol) else 0,
+                    if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
+                    if (durationCol >= 0) cursor.getLong(durationCol) else 0L
+                ))
             }
-        } catch (_: SecurityException) { }
+        }
         calls = result
     }
 
-    val dialerRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { isDefaultDialer = Build.VERSION.SDK_INT >= 29 && context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER); loadCalls() }
-
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshRole()
+        if (isDefaultDialer) Toast.makeText(context, "تم تعيين أبو الأكبر تطبيقاً افتراضياً", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, "لم يتم تغيير تطبيق الاتصال الافتراضي", Toast.LENGTH_LONG).show()
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
-        if (granted) loadCalls()
+        if (granted) loadCalls() else Toast.makeText(context, "يلزم السماح لعرض سجل المكالمات", Toast.LENGTH_SHORT).show()
     }
-    LaunchedEffect(hasPermission) { if (hasPermission) loadCalls() }
 
+    fun requestDefaultDialer() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val manager = context.getSystemService(RoleManager::class.java)
+                if (manager == null || !manager.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                    Toast.makeText(context, "هذا الجهاز لا يتيح تغيير تطبيق الاتصال من هنا", Toast.LENGTH_LONG).show()
+                } else if (manager.isRoleHeld(RoleManager.ROLE_DIALER)) {
+                    Toast.makeText(context, "أبو الأكبر هو تطبيق الاتصال الافتراضي حالياً", Toast.LENGTH_SHORT).show()
+                } else {
+                    roleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val intent = Intent("android.telecom.action.CHANGE_DEFAULT_DIALER")
+                    .putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", context.packageName)
+                roleLauncher.launch(intent)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "تعذر فتح نافذة تعيين التطبيق: ${e.localizedMessage ?: "خطأ بالنظام"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshRole(); loadCalls() }
     val filtered = calls.filter { item ->
         val matchesText = query.isBlank() || item.name.contains(query, true) || item.number.contains(query, true)
         val matchesType = when (filter) {
@@ -124,121 +157,163 @@ private fun ABKApp() {
         }
         matchesText && matchesType
     }
-    val incoming = calls.count { it.type == CallLog.Calls.INCOMING_TYPE }
-    val totalDuration = calls.sumOf { it.duration }
+    val recordingsDir = java.io.File(context.getExternalFilesDir(null), "ABK/Recordings")
+    val recordings = remember(recordingsRefresh, tab) {
+        recordingsDir.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        background = Bg, surface = Panel, primary = Purple, onPrimary = Color.White,
-        onBackground = Color.White, onSurface = Color.White
-    )) {
-        Scaffold(containerColor = Bg) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("أبو الأكبر", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("ABK CALL RECORDER", fontSize = 11.sp, letterSpacing = 2.sp, color = Purple, fontWeight = FontWeight.SemiBold)
-                    }
-                    IconButton(onClick = { showDialPad = true }) {
-                        Icon(Icons.Default.Call, contentDescription = "لوحة الاتصال", tint = Purple)
-                    }
-                    IconButton(onClick = { loadCalls(); showInfo = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "معلومات", tint = Muted)
-                    }
-                }
-                if (!isDefaultDialer) {
-                    Button(onClick = {
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            val roleManager = context.getSystemService(RoleManager::class.java)
-                            if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER)) dialerRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            dialerRoleLauncher.launch(Intent("android.telecom.action.CHANGE_DEFAULT_DIALER").putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", context.packageName))
-                        }
-                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                        Text("تعيين أبو الأكبر تطبيق الاتصال الافتراضي")
-                    }
-                    Spacer(Modifier.height(10.dp))
-                } else {
-                    Text("أبو الأكبر هو تطبيق الاتصال الافتراضي", color = Green, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                Column(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).background(if (captureStatus.contains("جاهز")) Green else Red, CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text("محرك تسجيل المكالمات", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Text(captureStatus, color = Muted, fontSize = 11.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { ABKShizukuCapture.connect(context); captureStatus = ABKShizukuCapture.status }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("ربط Shizuku") }
-                        OutlinedButton(onClick = { showRecordings = true }) { Text("التسجيلات") }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("كل المكالمات", calls.size.toString(), Icons.Default.Call, Modifier.weight(1f))
-                    StatCard("الواردة", incoming.toString(), Icons.Default.CallReceived, Modifier.weight(1f))
-                    StatCard("مدة الاتصال", formatDuration(totalDuration), Icons.Default.Mic, Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(18.dp))
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("ابحث بالاسم أو الرقم", color = Muted) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Purple) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Purple, unfocusedBorderColor = Color(0xFF382647),
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        cursorColor = Purple
+    MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Purple, onPrimary = Color.White, onBackground = Color.White, onSurface = Color.White)) {
+        Scaffold(
+            containerColor = Bg,
+            bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = Color.White) {
+                    val entries = listOf(
+                        Triple("الرئيسية", Icons.Default.Home, 0),
+                        Triple("المكالمات", Icons.Default.History, 1),
+                        Triple("التسجيلات", Icons.Default.Folder, 2),
+                        Triple("الإعدادات", Icons.Default.Settings, 3)
                     )
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("الكل", "الواردة", "الصادرة", "الفائتة").forEachIndexed { index, label ->
-                        FilterChip(
-                            selected = filter == index,
-                            onClick = { filter = index },
-                            label = { Text(label, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF572080),
-                                selectedLabelColor = Color.White,
-                                labelColor = Muted
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true, selected = filter == index,
-                                borderColor = Color(0xFF382647), selectedBorderColor = Purple
-                            ),
-                            modifier = Modifier.weight(1f)
+                    entries.forEach { (label, icon, index) ->
+                        NavigationBarItem(
+                            selected = tab == index,
+                            onClick = { tab = index; if (index == 1) loadCalls(); if (index == 2) recordingsRefresh++ },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Purple, selectedTextColor = Purple, indicatorColor = Color(0xFF342347), unselectedIconColor = Muted, unselectedTextColor = Muted)
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("سجل المكالمات", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { loadCalls() }) { Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Purple) }
+            }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("أبو الأكبر", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("اتصال وتسجيل المكالمات", fontSize = 12.sp, color = Purple)
+                    }
+                    Box(Modifier.size(42.dp).background(Panel2, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("أ", color = Purple, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                if (!hasPermission) {
-                    Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(Icons.Default.Call, contentDescription = null, tint = Purple, modifier = Modifier.size(52.dp))
+                when (tab) {
+                    0 -> {
+                        Text("مرحباً بك", color = Muted, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
-                        Text("اسمح بالوصول إلى سجل المكالمات", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("حتى نعرض مكالماتك على هذا الجهاز", color = Muted, fontSize = 13.sp)
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.READ_CALL_LOG) }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                            Text("منح الإذن")
+                        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(22.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("ابدأ مكالمة جديدة", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("افتح لوحة الاتصال وأدخل الرقم", color = Muted, fontSize = 12.sp)
+                                Spacer(Modifier.height(14.dp))
+                                Button(onClick = { showDialPad = true }, colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
+                                    Icon(Icons.Default.Call, contentDescription = null)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("لوحة الاتصال")
+                                }
+                            }
+                            Box(Modifier.size(68.dp).background(Color(0xFF342347), CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Call, contentDescription = null, tint = Purple, modifier = Modifier.size(32.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text("نظرة عامة", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            StatCard("المكالمات", calls.size.toString(), Icons.Default.Call, Modifier.weight(1f))
+                            StatCard("الواردة", calls.count { it.type == CallLog.Calls.INCOMING_TYPE }.toString(), Icons.Default.CallReceived, Modifier.weight(1f))
+                            StatCard("مدة الاتصال", formatDuration(calls.sumOf { it.duration }), Icons.Default.Mic, Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        StatusCard("حالة الاتصال", if (isDefaultDialer) "أبو الأكبر هو تطبيق الاتصال الافتراضي" else "لم يتم تعيين أبو الأكبر كتطبيق افتراضي", isDefaultDialer)
+                        Spacer(Modifier.height(10.dp))
+                        StatusCard("محرك التسجيل", captureStatus, captureStatus.contains("جاهز", true))
+                        Spacer(Modifier.weight(1f))
+                        Text("آخر المكالمات", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        calls.take(3).forEach { CallCard(it) }
+                    }
+                    1 -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("سجل المكالمات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { loadCalls() }) { Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Purple) }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("ابحث بالاسم أو الرقم", color = Muted) }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Purple) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple, unfocusedBorderColor = Panel2, focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Purple))
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("الكل", "الواردة", "الصادرة", "الفائتة").forEachIndexed { index, label ->
+                                FilterChip(selected = filter == index, onClick = { filter = index }, label = { Text(label, fontSize = 11.sp) }, modifier = Modifier.weight(1f), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF4A2B66), selectedLabelColor = Color.White, labelColor = Muted))
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        if (!hasPermission) PermissionEmpty { permissionLauncher.launch(Manifest.permission.READ_CALL_LOG) }
+                        else if (filtered.isEmpty()) EmptyState("لا توجد مكالمات مطابقة")
+                        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) { items(filtered, key = { "${it.date}-${it.number}" }) { CallCard(it) } }
+                    }
+                    2 -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("التسجيلات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { recordingsRefresh++ }) { Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Purple) }
+                        }
+                        Text("ملفات المكالمات المحفوظة على جهازك", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(12.dp))
+                        if (recordings.isEmpty()) EmptyState("لا توجد تسجيلات محفوظة بعد")
+                        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                            items(recordings, key = { it.absolutePath }) { file ->
+                                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Mic, tint = Purple, contentDescription = null)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(file.name, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                                        Text(android.text.format.Formatter.formatShortFileSize(context, file.length()), color = Muted, fontSize = 10.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".abk.files", file)
+                                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "audio/wav").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                        }.onFailure { Toast.makeText(context, "لم يتم العثور على مشغل صوت", Toast.LENGTH_SHORT).show() }
+                                    }) { Text("تشغيل") }
+                                    TextButton(onClick = { file.delete(); recordingsRefresh++ }) { Text("حذف", color = Red) }
+                                }
+                            }
                         }
                     }
-                } else if (filtered.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(if (calls.isEmpty()) "لا توجد مكالمات لعرضها" else "ما لقينا نتائج مطابقة", color = Muted)
-                    }
-                } else {
-                    LazyColumn(contentPadding = PaddingValues(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(filtered, key = { "${it.date}-${it.number}" }) { item -> CallCard(item) }
+                    3 -> {
+                        Text("الإعدادات", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("إدارة الاتصال والتسجيل والصلاحيات", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(16.dp))
+                        SettingsSection("تطبيق الاتصال") {
+                            StatusCard("التطبيق الافتراضي", if (isDefaultDialer) "مفعّل على أبو الأكبر" else "لم يتم التعيين بعد", isDefaultDialer)
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { requestDefaultDialer() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple), shape = RoundedCornerShape(14.dp)) {
+                                Icon(Icons.Default.Call, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isDefaultDialer) "تم تعيينه. إعادة فتح إعداد النظام" else "تعيين أبو الأكبر تطبيق اتصال افتراضي")
+                            }
+                            Text("سيعرض Android نافذة النظام لتأكيد الاختيار. يجب الموافقة عليها حتى يعمل التطبيق كمتصل افتراضي.", color = Muted, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        SettingsSection("تسجيل المكالمات") {
+                            StatusCard("حالة المحرك", captureStatus, captureStatus.contains("جاهز", true))
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = {
+                                ABKShizukuCapture.connect(context)
+                                captureStatus = ABKShizukuCapture.status
+                                Toast.makeText(context, captureStatus, Toast.LENGTH_LONG).show()
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Panel2)) { Text("ربط خدمة Shizuku") }
+                            Text("التسجيل يعتمد على سماح النظام بالتقاط صوت المكالمة. ظهور حالة الاتصال لا يعني ضمان تسجيل صوت الطرفين.", color = Muted, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        SettingsSection("الصلاحيات والمعلومات") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("سجل المكالمات", color = Color.White)
+                                    Text(if (hasPermission) "تم منح الإذن" else "الإذن مطلوب لعرض السجل", color = Muted, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { permissionLauncher.launch(Manifest.permission.READ_CALL_LOG) }) { Text("إدارة") }
+                            }
+                            Text("أبو الأكبر · إصدار تجريبي", color = Muted, fontSize = 11.sp)
+                        }
                     }
                 }
             }
@@ -248,101 +323,72 @@ private fun ABKApp() {
                 onDismissRequest = { showDialPad = false },
                 title = { Text("لوحة الاتصال", color = Color.White) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = dialNumber,
-                            onValueChange = { dialNumber = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' } },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            placeholder = { Text("أدخل رقم الهاتف", color = Muted) },
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple, unfocusedBorderColor = Color(0xFF493356), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Purple)
-                        )
-                        val keys = listOf("1","2","3","4","5","6","7","8","9","*","0","#")
-                        keys.chunked(3).forEach { rowKeys ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                rowKeys.forEach { key ->
-                                    OutlinedButton(onClick = { dialNumber += key }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF493356))) {
-                                        Text(key, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = dialNumber, onValueChange = { dialNumber = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' } }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("أدخل رقم الهاتف", color = Muted) })
+                        listOf("1","2","3","4","5","6","7","8","9","*","0","#").chunked(3).forEach { rowKeys ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowKeys.forEach { key -> OutlinedButton(onClick = { dialNumber += key }, modifier = Modifier.weight(1f)) { Text(key, fontSize = 19.sp) } }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { if (dialNumber.isNotEmpty()) dialNumber = dialNumber.dropLast(1) }, modifier = Modifier.weight(1f)) { Text("مسح") }
-                            Button(
-                                onClick = {
-                                    if (dialNumber.isNotBlank()) {
-                                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber)))
-                                        context.startActivity(intent)
-                                        showDialPad = false
-                                    }
-                                },
-                                modifier = Modifier.weight(2f),
-                                colors = ButtonDefaults.buttonColors(containerColor = Green)
-                            ) {
-                                Icon(Icons.Default.Call, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("متابعة الاتصال")
-                            }
+                            Button(onClick = {
+                                if (dialNumber.isNotBlank()) runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber))))
+                                    showDialPad = false
+                                }.onFailure { Toast.makeText(context, "تعذر فتح الاتصال", Toast.LENGTH_SHORT).show() }
+                            }, modifier = Modifier.weight(2f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("متابعة الاتصال") }
                         }
                     }
                 },
                 confirmButton = { TextButton(onClick = { showDialPad = false }) { Text("إغلاق") } },
-                containerColor = Panel,
-                titleContentColor = Color.White,
-                textContentColor = Color.White
-            )
-        }
-        if (showRecordings) {
-            val dir = java.io.File(context.getExternalFilesDir(null), "ABK/Recordings")
-            val files = dir.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedByDescending { it.lastModified() } ?: emptyList()
-            AlertDialog(
-                onDismissRequest = { showRecordings = false },
-                title = { Text("تسجيلات المكالمات", color = Color.White) },
-                text = {
-                    if (files.isEmpty()) Text("لا توجد تسجيلات محفوظة بعد", color = Muted)
-                    else LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(files, key = { it.absolutePath }) { file ->
-                            Row(Modifier.fillMaxWidth().background(Color(0xFF251B30), RoundedCornerShape(12.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(file.name, color = Color.White, fontSize = 12.sp, maxLines = 1)
-                                    Text(android.text.format.Formatter.formatShortFileSize(context, file.length()), color = Muted, fontSize = 10.sp)
-                                }
-                                TextButton(onClick = {
-                                    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".abk.files", file)
-                                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "audio/wav").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                                }) { Text("تشغيل") }
-                                TextButton(onClick = { file.delete(); showRecordings = false; showRecordings = true }) { Text("حذف", color = Red) }
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { showRecordings = false }) { Text("إغلاق") } },
-                containerColor = Panel,
-                titleContentColor = Color.White,
-                textContentColor = Muted
-            )
-        }
-        if (showInfo) {
-            AlertDialog(
-                onDismissRequest = { showInfo = false },
-                title = { Text("حول التطبيق") },
-                text = { Text("يعتمد تسجيل صوت المكالمة على خدمة Shizuku وصلاحيات التقاط صوت المكالمة المحمية في النظام. إذا رفض HyperOS هذه الصلاحيات فلن ينشئ التطبيق تسجيلاً وهمياً. اختبر وجود صوت الطرفين قبل الاعتماد على أي ملف.") },
-                confirmButton = { TextButton(onClick = { showInfo = false }) { Text("حسناً") } },
-                containerColor = Panel,
-                titleContentColor = Color.White,
-                textContentColor = Muted
+                containerColor = Panel
             )
         }
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Column(modifier.background(Panel, RoundedCornerShape(18.dp)).padding(vertical = 14.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = null, tint = Purple, modifier = Modifier.size(21.dp))
+private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        Text(title, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun StatusCard(title: String, message: String, good: Boolean) {
+    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(15.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).background(if (good) Green else Red, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(message, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun PermissionEmpty(onGrant: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("اسمح بالوصول إلى سجل المكالمات", color = Color.White, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onGrant, colors = ButtonDefaults.buttonColors(containerColor = Purple)) { Text("منح الإذن") }
+    }
+}
+
+@Composable
+private fun EmptyState(message: String) {
+    Box(Modifier.fillMaxWidth().padding(top = 70.dp), contentAlignment = Alignment.Center) { Text(message, color = Muted) }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Column(modifier.background(Panel, RoundedCornerShape(17.dp)).padding(vertical = 14.dp, horizontal = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, contentDescription = null, tint = Purple, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(7.dp))
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, fontSize = 10.sp, color = Muted, textAlign = TextAlign.Center)
     }
 }
@@ -357,26 +403,20 @@ private fun CallCard(item: CallItem) {
     }
     val title = item.name.ifBlank { item.number.ifBlank { "رقم غير معروف" } }
     val date = SimpleDateFormat("yyyy/MM/dd  hh:mm a", Locale.getDefault()).format(Date(item.date))
-    Row(
-        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(44.dp).background(Color(0xFF2A1938), CircleShape), contentAlignment = Alignment.Center) {
-            Text(title.take(1).uppercase(), color = Purple, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        }
-        Spacer(Modifier.width(12.dp))
+    Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(Panel2, CircleShape), contentAlignment = Alignment.Center) { Text(title.take(1).uppercase(), color = Purple, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-            Text(item.number, color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(5.dp))
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+            Text(item.number, color = Muted, fontSize = 11.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(label, color = tint, fontSize = 11.sp)
-                Text("  •  $date", color = Muted, fontSize = 10.sp)
+                Text(label, color = tint, fontSize = 10.sp)
+                Text(" · $date", color = Muted, fontSize = 9.sp)
             }
         }
-        Text(formatDuration(item.duration), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(formatDuration(item.duration), color = Color.White, fontSize = 11.sp)
     }
 }
 
@@ -384,6 +424,5 @@ private fun formatDuration(seconds: Long): String {
     val h = seconds / 3600
     val m = (seconds % 3600) / 60
     val s = seconds % 60
-    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-    else String.format(Locale.US, "%02d:%02d", m, s)
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
 }
