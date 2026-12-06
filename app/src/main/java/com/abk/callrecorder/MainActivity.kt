@@ -120,12 +120,27 @@ private fun ABKApp() {
 
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshRole()
-        if (isDefaultDialer) Toast.makeText(context, "تم تعيين أبو الأكبر تطبيقاً افتراضياً", Toast.LENGTH_LONG).show()
-        else Toast.makeText(context, "لم يتم تغيير تطبيق الاتصال الافتراضي", Toast.LENGTH_LONG).show()
+        val message = when {
+            isDefaultDialer -> "تم تعيين أبو الأكبر تطبيق الاتصال الافتراضي"
+            isCallScreening -> "تم تعيين أبو الأكبر لتعريف المتصل"
+            else -> "لم يتم تغيير الدور المطلوب من إعدادات النظام"
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
         if (granted) loadCalls() else Toast.makeText(context, "يلزم السماح لعرض سجل المكالمات", Toast.LENGTH_SHORT).show()
+    }
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && dialNumber.isNotBlank()) {
+            try {
+                context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", dialNumber, null), Bundle())
+            } catch (_: Exception) {
+                Toast.makeText(context, "تعذر بدء المكالمة. تحقق من الشريحة وصلاحيات الهاتف", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(context, "لم يتم منح إذن إجراء المكالمات", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun requestCallScreening() {
@@ -157,7 +172,7 @@ private fun ABKApp() {
             return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(context, "اسمح بإذن إجراء المكالمات من إعدادات التطبيق ثم أعد المحاولة", Toast.LENGTH_LONG).show()
+            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
             return
         }
         try {
