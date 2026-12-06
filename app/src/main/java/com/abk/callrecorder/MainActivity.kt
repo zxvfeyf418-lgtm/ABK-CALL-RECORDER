@@ -2,6 +2,8 @@ package com.abk.callrecorder
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
 import androidx.activity.ComponentActivity
@@ -68,6 +70,8 @@ private fun ABKApp() {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(false) }
+    var showDialPad by remember { mutableStateOf(false) }
+    var dialNumber by remember { mutableStateOf("") }
 
     fun loadCalls() {
         if (!hasPermission) return
@@ -127,10 +131,21 @@ private fun ABKApp() {
                         Text("أبو الأكبر", fontSize = 29.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text("ABK CALL RECORDER", fontSize = 11.sp, letterSpacing = 2.sp, color = Purple, fontWeight = FontWeight.SemiBold)
                     }
+                    IconButton(onClick = { showDialPad = true }) {
+                        Icon(Icons.Default.Call, contentDescription = "لوحة الاتصال", tint = Purple)
+                    }
                     IconButton(onClick = { loadCalls(); showInfo = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "معلومات", tint = Muted)
                     }
                 }
+                Row(Modifier.fillMaxWidth().background(Color(0xFF25111B), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).background(Red, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text("التسجيل الصوتي غير مفعّل", color = Color(0xFFFFA0B2), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text("لا يوجد ملف صوتي", color = Muted, fontSize = 10.sp)
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("كل المكالمات", calls.size.toString(), Icons.Default.Call, Modifier.weight(1f))
                     StatCard("الواردة", incoming.toString(), Icons.Default.CallReceived, Modifier.weight(1f))
@@ -197,6 +212,56 @@ private fun ABKApp() {
                     }
                 }
             }
+        }
+        if (showDialPad) {
+            AlertDialog(
+                onDismissRequest = { showDialPad = false },
+                title = { Text("لوحة الاتصال", color = Color.White) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = dialNumber,
+                            onValueChange = { dialNumber = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '*' || ch == '#' } },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            placeholder = { Text("أدخل رقم الهاتف", color = Muted) },
+                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple, unfocusedBorderColor = Color(0xFF493356), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Purple)
+                        )
+                        val keys = listOf("1","2","3","4","5","6","7","8","9","*","0","#")
+                        keys.chunked(3).forEach { rowKeys ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowKeys.forEach { key ->
+                                    OutlinedButton(onClick = { dialNumber += key }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF493356))) {
+                                        Text(key, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { if (dialNumber.isNotEmpty()) dialNumber = dialNumber.dropLast(1) }, modifier = Modifier.weight(1f)) { Text("مسح") }
+                            Button(
+                                onClick = {
+                                    if (dialNumber.isNotBlank()) {
+                                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(dialNumber)))
+                                        context.startActivity(intent)
+                                        showDialPad = false
+                                    }
+                                },
+                                modifier = Modifier.weight(2f),
+                                colors = ButtonDefaults.buttonColors(containerColor = Green)
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("متابعة الاتصال")
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showDialPad = false }) { Text("إغلاق") } },
+                containerColor = Panel,
+                titleContentColor = Color.White,
+                textContentColor = Color.White
+            )
         }
         if (showInfo) {
             AlertDialog(
