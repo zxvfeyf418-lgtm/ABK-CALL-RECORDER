@@ -6,5 +6,5 @@ interface IABKPrivilegedRecorder {
     int startCapture(in ParcelFileDescriptor output, int sampleRate);
     void stopCapture();
     String getLastError();
-    void destroy();
+    void destroy() = 16777114;
 }
